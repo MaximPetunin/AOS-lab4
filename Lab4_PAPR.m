@@ -4,7 +4,7 @@ rng(42);
 
 %% Общие параметры
 Nfft        = 2048;         % Размер БПФ
-z_dB        = 0:1:12;       % Пороги PAPR, дБ
+z_dB        = 0:0.25:12;    % Пороги PAPR, дБ
 M_mod       = 16;           % Модуляция 16-QAM
 N_used_def  = 1200;         % Число ненулевых поднесущих
 Ncp         = 256;          % Длина циклического префикса
@@ -25,14 +25,13 @@ end
 ccdf_t1 = ccdf_t1 / N_real_papr;
 
 figure('Name', 'Задание 1: CCDF и число поднесущих', 'Color', 'w', 'Position', [80, 80, 720, 500]);
-markers1 = {'-o', '-s', '-d'};
 for i = 1:length(N_used_list)
     y = ccdf_t1(i, :); y(y <= 0) = 1e-5;
-    semilogy(z_dB, y, markers1{i}, 'LineWidth', 1.6, 'MarkerSize', 4.5, ...
+    semilogy(z_dB, y, '-', 'LineWidth', 1.8, ...
         'DisplayName', sprintf('N_{used} = %d', N_used_list(i)));
     hold on;
 end
-grid on; ylim([1e-4 1]); xlim([0 12]);
+grid on; ylim([1e-3 1]); xlim([0 12]);
 xlabel('Порог z, дБ'); ylabel('CCDF = P(PAPR > z)');
 title(sprintf('Задание 1: Зависимость CCDF от числа поднесущих (N_{fft} = %d)', Nfft));
 legend('Location', 'southwest');
@@ -83,11 +82,11 @@ cols2 = lines(length(clip_cut_list));
 subplot(1, 3, 1);
 for c_idx = 1:length(clip_cut_list)
     y = ccdf_t2(c_idx, :); y(y <= 0) = 1e-5;
-    semilogy(z_dB, y, '-o', 'Color', cols2(c_idx, :), 'LineWidth', 1.6, ...
-        'MarkerSize', 4, 'DisplayName', sprintf('Срез %d%%', clip_cut_list(c_idx)));
+    semilogy(z_dB, y, '-', 'Color', cols2(c_idx, :), 'LineWidth', 1.8, ...
+        'DisplayName', sprintf('Срез %d%%', clip_cut_list(c_idx)));
     hold on;
 end
-grid on; ylim([1e-4 1]); xlim([0 12]);
+grid on; ylim([1e-3 1]); xlim([0 12]);
 xlabel('Порог z, дБ'); ylabel('CCDF = P(PAPR > z)');
 title('CCDF пик-фактора');
 legend('Location', 'northeast', 'FontSize', 8);
@@ -118,7 +117,7 @@ legend('Location', 'southwest', 'FontSize', 8);
 sgtitle('Задание 2: Влияние уровня клиппирования без фильтрации (доля срезания пика)');
 
 %% Задание 3: Влияние количества итераций клиппирования и фильтрации
-clip_cut_fixed   = 50;                 % Срезаем 50% от пиковой амплитуды
+clip_cut_fixed   = 50;                 
 clip_ratio_fixed = (1 - clip_cut_fixed / 100) * peak_ref;
 N_iter_list      = [1, 2, 3, 5];
 
@@ -164,11 +163,11 @@ cols3 = lines(length(N_iter_list));
 subplot(1, 3, 1);
 for it_idx = 1:length(N_iter_list)
     y = ccdf_iter_res(it_idx, :); y(y <= 0) = 1e-5;
-    semilogy(z_dB, y, '-o', 'Color', cols3(it_idx, :), 'LineWidth', 1.5, ...
-        'MarkerSize', 4, 'DisplayName', sprintf('Clip+Filter x%d', N_iter_list(it_idx)));
+    semilogy(z_dB, y, '-', 'Color', cols3(it_idx, :), 'LineWidth', 1.8, ...
+        'DisplayName', sprintf('Clip+Filter x%d', N_iter_list(it_idx)));
     hold on;
 end
-grid on; ylim([1e-4 1]); xlim([0 12]);
+grid on; ylim([1e-3 1]); xlim([0 12]);
 xlabel('Порог z, дБ'); ylabel('CCDF = P(PAPR > z)');
 title('CCDF пик-фактора');
 legend('Location', 'southwest', 'FontSize', 8);
@@ -228,14 +227,13 @@ end
 ccdf_slm = ccdf_slm / N_real_papr;
 
 figure('Name', 'Задание 4: Алгоритм SLM', 'Color', 'w', 'Position', [80, 80, 720, 500]);
-markers4 = {'-o', '-d', '-p'};
 for s_idx = 1:length(N_slm_list)
     y = ccdf_slm(s_idx, :); y(y <= 0) = 1e-5;
-    semilogy(z_dB, y, markers4{s_idx}, 'LineWidth', 1.6, 'MarkerSize', 4.5, ...
+    semilogy(z_dB, y, '-', 'LineWidth', 1.8, ...
         'DisplayName', sprintf('N_{slm} = %d', N_slm_list(s_idx)));
     hold on;
 end
-grid on; ylim([1e-4 1]); xlim([0 12]);
+grid on; ylim([1e-3 1]); xlim([0 12]);
 xlabel('Порог z, дБ'); ylabel('CCDF = P(PAPR > z)');
 title(sprintf('Задание 4: Алгоритм SLM (N_{fft} = %d, N_{used} = %d)', Nfft, N_used_def));
 legend('Location', 'southwest');
@@ -254,14 +252,13 @@ end
 ccdf_pts = ccdf_pts / N_real_papr;
 
 figure('Name', 'Задание 5: Алгоритм PTS', 'Color', 'w', 'Position', [100, 100, 720, 500]);
-markers5 = {'-o', '-^', '-d'};
 for m_idx = 1:length(M_blocks_list)
     y = ccdf_pts(m_idx, :); y(y <= 0) = 1e-5;
-    semilogy(z_dB, y, markers5{m_idx}, 'LineWidth', 1.6, 'MarkerSize', 4.5, ...
+    semilogy(z_dB, y, '-', 'LineWidth', 1.8, ...
         'DisplayName', sprintf('M = %d блоков', M_blocks_list(m_idx)));
     hold on;
 end
-grid on; ylim([1e-4 1]); xlim([0 12]);
+grid on; ylim([1e-3 1]); xlim([0 12]);
 xlabel('Порог z, дБ'); ylabel('CCDF = P(PAPR > z)');
 title(sprintf('Задание 5: Алгоритм PTS (N_{fft} = %d, N_{used} = %d)', Nfft, N_used_def));
 legend('Location', 'southwest');
