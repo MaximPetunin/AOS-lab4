@@ -1,0 +1,242 @@
+%% Лабораторная работа №5 
+clc;
+clear;
+close all;
+rng(211); 
+
+%% 1. Общие параметры моделирования
+Nfft = 512;                  % Размер преобразования Фурье 
+numGuards = 106;             % Число защитных поднесущих с каждого края
+L = Nfft - 2 * numGuards;    % Число активных поднесущих 
+CP_len = Nfft / 4;           % Длина циклического префикса для OFDM
+
+M = 16;                      % Порядок модуляции (16-QAM)
+k = log2(M);                 % Число бит на QAM-символ
+
+K_list = [2, 3, 4];          % Исследуемые коэффициенты перекрытия PHYDYAS
+N_symbs_fbmc = 500;          % Число OQAM-полусимволов FBMC
+N_symbs_ofdm = N_symbs_fbmc / 2; % Число OFDM-символов 
+
+EbN0_dB = 0:2:12;            % Диапазон отношения сигнал/шум Eb/N0, дБ
+
+%% 2. Исследование фильтра-прототипа типа PHYDYAS (ИХ и ЧХ)
+N_fft_plot = 16384;          % Размер БПФ для построения ЧХ фильтра
+f_filt_sub = linspace(-0.5, 0.5, N_fft_plot) * Nfft; % Частота в шагах Δf
+
+fig_imp = figure('Name', 'Импульсная характеристика PHYDYAS');
+hold on; grid on;
+
+fig_freq = figure('Name', 'Частотная характеристика PHYDYAS');
+hold on; grid on;
+
+for kIdx = 1:length(K_list)
+    K = K_list(kIdx);
+
+    % Коэффициенты фильтра-прототипа PHYDYAS
+    switch K
+        case 2
+            HkOneSided = sqrt(2)/2;
+        case 3
+            HkOneSided = [0.91143783, 0.41143783];
+        case 4
+            HkOneSided = [0.97195983, sqrt(2)/2, 0.23514695];
+    end
+
+    M_len = K * Nfft;
+    n_imp = 0:M_len - 1;
+    t_norm = linspace(-1, 1, M_len);
+
+    h_imp = ones(1, M_len);
+    for m = 1:K - 1
+        h_imp = h_imp + 2 * (-1)^m * HkOneSided(m) * cos(2 * pi * m * n_imp / M_len);
+    end
+
+    figure(fig_imp);
+    plot(t_norm, h_imp, 'LineWidth', 1.5, 'DisplayName', ['K = ', num2str(K)]);
+
+    % Частотная характеристика |G(f)|, дБ
+    H_freq = fftshift(fft(h_imp, N_fft_plot));
+    H_dB = 20 * log10(abs(H_freq) / max(abs(H_freq)) + 1e-12);
+
+    figure(fig_freq);
+    plot(f_filt_sub, H_dB, 'LineWidth', 1.3, 'DisplayName', ['K = ', num2str(K)]);
+end
+
+figure(fig_imp);
+xlim([-1, 1]);
+ylim([-1, 5]);
+xlabel('t');
+ylabel('g(t)');
+title('PHYDYAS: импульсная характеристика');
+legend('show', 'Location', 'NorthEast');
+
+figure(fig_freq);
+xlim([-6, 6]);
+ylim([-100, 5]);
+xlabel('Нормированная частота f/\Deltaf');
+ylabel('|G(f)|, дБ');
+title('PHYDYAS: частотная характеристика');
+legend('show', 'Location', 'NorthEast');
+
+%% 3. Модулятор, АБГШ-канал и демодулятор OFDM
+bits_ofdm = randi([0, 1], k * L, N_symbs_ofdm);
+qamsymb_ofdm = qammod(bits_ofdm, M, 'InputType', 'bit', 'UnitAveragePower', true);
+
+
+tx_fd_ofdm = zeros(Nfft, N_symbs_ofdm);
+tx_fd_ofdm(numGuards + 1 : Nfft - numGuards, :) = qamsymb_ofdm;
+ofdm_time = ifft(ifftshift(tx_fd_ofdm, 1), [], 1);
+
+ofdm_cp = [ofdm_time(end - CP_len + 1 : end, :); ofdm_time];
+OFDM_stream = ofdm_cp(:);
+
+Nfft_psd = 4096;
+win_psd = hann(Nfft_psd, 'periodic');
+[P_ofdm, f_psd] = pwelch(OFDM_stream, win_psd, [], Nfft_psd, 1, 'centered');
+passband = abs(f_psd) <= 0.9 * (L / (2 * Nfft));
+P_ofdm_dB = 10 * log10(P_ofdm / mean(P_ofdm(passband)) + eps);
+
+BER_ofdm = zeros(1, length(EbN0_dB));
+for idx_e = 1:length(EbN0_dB)
+    Eb = 1 / k / Nfft;
+    N0 = Eb / 10^(EbN0_dB(idx_e) / 10);
+    sigma = sqrt(N0 / 2);
+
+    noise = sigma * (randn(size(OFDM_stream)) + 1j * randn(size(OFDM_stream)));
+    rx_ofdm_stream = OFDM_stream + noise;
+
+    rx_ofdm_mat = reshape(rx_ofdm_stream, Nfft + CP_len, N_symbs_ofdm);
+    rx_ofdm_no_cp = rx_ofdm_mat(CP_len + 1 : end, :);
+    rx_ofdm_fd = fftshift(fft(rx_ofdm_no_cp, [], 1), 1);
+    rx_symbs_ofdm = rx_ofdm_fd(numGuards + 1 : Nfft - numGuards, :);
+
+    rx_bits_ofdm = qamdemod(rx_symbs_ofdm, M, 'OutputType', 'bit', 'UnitAveragePower', true);
+    BER_ofdm(idx_e) = mean(rx_bits_ofdm(:) ~= bits_ofdm(:));
+end
+
+%% 4. Модулятор, АБГШ-канал и демодулятор FBMC-OQAM для разных K
+numBits_fbmc = k * L / 2;
+P_fbmc_dB = zeros(length(f_psd), length(K_list));
+BER_fbmc = zeros(length(K_list), length(EbN0_dB));
+
+for kIdx = 1:length(K_list)
+    K = K_list(kIdx);
+
+    switch K
+        case 2
+            HkOneSided = sqrt(2)/2;
+        case 3
+            HkOneSided = [0.91143783, 0.41143783];
+        case 4
+            HkOneSided = [0.97195983, sqrt(2)/2, 0.23514695];
+    end
+    Hk = [fliplr(HkOneSided), 1, HkOneSided];
+
+    KF = K * Nfft;
+    KL = K * L;
+
+    bits_fbmc = randi([0, 1], numBits_fbmc, N_symbs_fbmc);
+    FBMC_stream = complex(zeros(KF + (N_symbs_fbmc - 1) * (Nfft / 2), 1));
+
+    dataSubCar = zeros(L, 1);
+    dataSubCarUp = zeros(KL, 1);
+
+    for symIdx = 1:N_symbs_fbmc
+        modData = qammod(bits_fbmc(:, symIdx), M, 'InputType', 'bit', 'UnitAveragePower', true);
+
+        if rem(symIdx, 2) == 1
+            dataSubCar(1:2:L) = real(modData);
+            dataSubCar(2:2:L) = 1i * imag(modData);
+        else
+            dataSubCar(1:2:L) = 1i * imag(modData);
+            dataSubCar(2:2:L) = real(modData);
+        end
+
+        dataSubCarUp(1:K:end) = dataSubCar;
+        dataBitsUpPad = [zeros(numGuards * K, 1); dataSubCarUp; zeros(numGuards * K, 1)];
+        X1 = filter(Hk, 1, dataBitsUpPad);
+        X = [X1(K:end); zeros(K - 1, 1)];
+
+        txSymb = fftshift(ifft(X));
+        start_idx = (symIdx - 1) * (Nfft / 2) + 1;
+        FBMC_stream(start_idx : start_idx + KF - 1) = ...
+            FBMC_stream(start_idx : start_idx + KF - 1) + txSymb;
+    end
+
+    FBMC_steady = FBMC_stream(KF : end - KF);
+    FBMC_centered = FBMC_steady .* ((-1).^(0:length(FBMC_steady) - 1).');
+    [P_fbmc, ~] = pwelch(FBMC_centered, win_psd, [], Nfft_psd, 1, 'centered');
+    P_fbmc_dB(:, kIdx) = 10 * log10(P_fbmc / mean(P_fbmc(passband)) + eps);
+
+    rcomb_all = complex(zeros(L / 2, N_symbs_fbmc));
+
+    for idx_e = 1:length(EbN0_dB)
+        Eb = 1 / k / Nfft;
+        N0 = Eb / 10^(EbN0_dB(idx_e) / 10);
+        sigma = sqrt(N0 / 2);
+
+        noise = sigma * (randn(size(FBMC_stream)) + 1j * randn(size(FBMC_stream)));
+        rx_stream = FBMC_stream + noise;
+
+        for symIdx = 1:N_symbs_fbmc
+            start_idx = (symIdx - 1) * (Nfft / 2) + 1;
+            rxNsig = rx_stream(start_idx : start_idx + KF - 1);
+
+            rxf = fft(fftshift(rxNsig));
+            rxfmf = filter(Hk, 1, rxf);
+            rxfmf = [rxfmf(K:end); zeros(K - 1, 1)];
+            rxfmfg = rxfmf(numGuards * K + 1 : end - numGuards * K);
+
+            if rem(symIdx, 2) == 1
+                r1 = real(rxfmfg(1:2*K:end));
+                r2 = imag(rxfmfg(K+1:2*K:end));
+                rcomb_all(:, symIdx) = complex(r1, r2) / K;
+            else
+                r1 = imag(rxfmfg(1:2*K:end));
+                r2 = real(rxfmfg(K+1:2*K:end));
+                rcomb_all(:, symIdx) = complex(r2, r1) / K;
+            end
+        end
+
+        rx_bits_fbmc = qamdemod(rcomb_all, M, 'OutputType', 'bit', 'UnitAveragePower', true);
+        BER_fbmc(kIdx, idx_e) = mean(rx_bits_fbmc(:) ~= bits_fbmc(:));
+    end
+end
+
+%% 5. График СПМ OFDM и FBMC-OQAM
+figure('Name', 'Спектральная плотность мощности');
+hold on; grid on;
+
+plot(f_psd, P_ofdm_dB, 'k--', 'LineWidth', 1.6, 'DisplayName', 'OFDM');
+for kIdx = 1:length(K_list)
+    plot(f_psd, P_fbmc_dB(:, kIdx), 'LineWidth', 1.5, ...
+        'DisplayName', ['FBMC-OQAM (K = ', num2str(K_list(kIdx)), ')']);
+end
+
+xlim([-0.5, 0.5]);
+ylim([-180, 10]);
+xlabel('Нормированная частота f/Fs');
+ylabel('Нормированная СПМ, дБ');
+title('Спектральная плотность мощности OFDM и FBMC-OQAM');
+legend('show', 'Location', 'South');
+
+%% 6. График помехоустойчивости в канале с АБГШ
+BER_theory = berawgn(EbN0_dB, 'qam', M);
+
+figure('Name', 'Помехоустойчивость в канале с АБГШ');
+semilogy(EbN0_dB, BER_theory, 'r-', 'LineWidth', 2, 'DisplayName', 'Теория (16-QAM)');
+hold on; grid on;
+semilogy(EbN0_dB, BER_ofdm, 'ko--', 'LineWidth', 1.4, 'MarkerSize', 6, 'DisplayName', 'OFDM');
+
+markers = {'s-', '^-', 'd-'};
+for kIdx = 1:length(K_list)
+    semilogy(EbN0_dB, BER_fbmc(kIdx, :), markers{kIdx}, 'LineWidth', 1.4, ...
+        'MarkerSize', 6, 'DisplayName', ['FBMC-OQAM (K = ', num2str(K_list(kIdx)), ')']);
+end
+
+xlim([min(EbN0_dB), max(EbN0_dB)]);
+ylim([1e-4, 1]);
+xlabel('E_b/N_0, дБ');
+ylabel('BER');
+title('Помехоустойчивость FBMC-OQAM и OFDM в канале с АБГШ');
+legend('show', 'Location', 'SouthWest');
