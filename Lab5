@@ -82,7 +82,6 @@ legend('show', 'Location', 'NorthEast');
 bits_ofdm = randi([0, 1], k * L, N_symbs_ofdm);
 qamsymb_ofdm = qammod(bits_ofdm, M, 'InputType', 'bit', 'UnitAveragePower', true);
 
-
 tx_fd_ofdm = zeros(Nfft, N_symbs_ofdm);
 tx_fd_ofdm(numGuards + 1 : Nfft - numGuards, :) = qamsymb_ofdm;
 ofdm_time = ifft(ifftshift(tx_fd_ofdm, 1), [], 1);
